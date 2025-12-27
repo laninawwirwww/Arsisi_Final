@@ -1,5 +1,4 @@
-package com.example.arsisi_frontend.ui.auth
-
+﻿package com.example.arsisi_frontend.ui.auth
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,47 +23,35 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-// Hapus import viewModel() jika Anda menerimanya sebagai parameter
 import com.example.arsisi_frontend.R
-// Pastikan import theme kustom Anda berfungsi (diasumsikan)
 import com.example.arsisi_frontend.ui.theme.* @Composable
 fun RegisterScreen(
     onNavigateToLogin: () -> Unit,
     onNavigateToDashboard: () -> Unit,
-    // ViewModel diterima dari NavGraph, jadi jangan ada = viewModel() di sini
     viewModel: AuthViewModel
 ) {
-    // Input State
     var nim by remember { mutableStateOf("") }
     var nama by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var angkatan by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
-
-    // State Error & Loading
     val authState by viewModel.authState.collectAsState()
     var showError by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
-
-    // Hardcode Jurusan karena tidak ada input untuk Jurusan di form ini.
-    // Jika perlu input, ganti ini dengan state yang bisa diubah (misalnya Dropdown/TextField).
-//    val jurusanHardcoded = "Sistem Informasi"
-
-    // Handle auth state (Navigasi dan Error)
+    val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(authState) {
         if (authState.isSuccess) {
-            // Setelah register sukses, navigasi ke dashboard (atau login, tergantung alur API)
-            onNavigateToDashboard()
+            android.widget.Toast.makeText(context, "Registrasi berhasil, silakan login", android.widget.Toast.LENGTH_LONG).show()
+            onNavigateToLogin()
             viewModel.resetState()
         }
         if (authState.error != null) {
             errorMessage = authState.error ?: "Registrasi gagal."
             showError = true
-            viewModel.resetState() // Reset error state di ViewModel
+            viewModel.resetState()
         }
     }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -74,27 +61,19 @@ fun RegisterScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(modifier = Modifier.height(40.dp))
-
-        // Logo
         Image(
             painter = painterResource(id = R.drawable.logo_arsisi),
             contentDescription = "Logo ArsiSI",
             modifier = Modifier.size(120.dp)
         )
-
         Spacer(modifier = Modifier.height(24.dp))
-
-        // Judul "Daftar"
         Text(
             text = "Daftar",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             color = TextPrimary
         )
-
         Spacer(modifier = Modifier.height(32.dp))
-
-        // --- INPUT FIELDS ---
         OutlinedTextField(
             value = nim,
             onValueChange = { nim = it; showError = false },
@@ -127,7 +106,6 @@ fun RegisterScreen(
         OutlinedTextField(
             value = angkatan,
             onValueChange = {
-                // Batasi input angkatan maksimal 4 karakter angka
                 if (it.length <= 4) angkatan = it.filter { char -> char.isDigit() };
                 showError = false
             },
@@ -143,23 +121,17 @@ fun RegisterScreen(
             onValueChange = { password = it; showError = false },
             label = { Text("Password") },
             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-            // --- PERBAIKAN: TRAILING ICON ---
             trailingIcon = {
                 val icon = if (showPassword) Icons.Filled.Visibility else Icons.Filled.VisibilityOff
                 val description = if (showPassword) "Hide password" else "Show password"
-
                 IconButton(onClick = { showPassword = !showPassword }) {
                     Icon(imageVector = icon, contentDescription = description)
                 }
             },
-            // --- END PERBAIKAN ---
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Orange500)
         )
-        // --- END INPUT FIELDS ---
-
-        // Checkbox "show password"
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -171,7 +143,6 @@ fun RegisterScreen(
                 onCheckedChange = { showPassword = it },
                 colors = CheckboxDefaults.colors(checkedColor = Orange500)
             )
-            // Menggunakan Text yang clickable agar lebih mudah diakses
             Text(
                 text = "Tampilkan Password",
                 style = MaterialTheme.typography.bodySmall,
@@ -179,10 +150,7 @@ fun RegisterScreen(
                 modifier = Modifier.clickable { showPassword = !showPassword }
             )
         }
-
         Spacer(modifier = Modifier.height(8.dp))
-
-        // Error message
         if (showError) {
             Text(
                 text = errorMessage,
@@ -193,10 +161,7 @@ fun RegisterScreen(
                     .padding(bottom = 8.dp)
             )
         }
-
         Spacer(modifier = Modifier.height(16.dp))
-
-        // Teks "Sudah punya akun? Masuk"
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center
@@ -209,13 +174,9 @@ fun RegisterScreen(
                 modifier = Modifier.clickable { onNavigateToLogin() }
             )
         }
-
         Spacer(modifier = Modifier.height(32.dp))
-
-        // Register Button
         Button(
             onClick = {
-                // Validasi data input
                 when {
                     nim.isBlank() || nama.isBlank() || email.isBlank() || angkatan.isBlank() || password.isBlank() -> {
                         errorMessage = "Semua field harus diisi"; showError = true
@@ -230,9 +191,8 @@ fun RegisterScreen(
                         errorMessage = "Password minimal 6 karakter"; showError = true
                     }
                     else -> {
-                        // Panggil fungsi register di ViewModel
                         viewModel.register(nim, nama, email, angkatan, password)
-                        showError = false // Hilangkan error saat registrasi diproses
+                        showError = false
                     }
                 }
             },
@@ -241,7 +201,7 @@ fun RegisterScreen(
                 .height(56.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Orange500),
             shape = RoundedCornerShape(28.dp),
-            enabled = !authState.isLoading // Menonaktifkan tombol saat loading
+            enabled = !authState.isLoading
         ) {
             if (authState.isLoading) {
                 CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
@@ -249,10 +209,7 @@ fun RegisterScreen(
                 Text(text = "Daftar", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-
         Spacer(modifier = Modifier.height(16.dp))
-
-        // Privacy Policy
         Text(
             text = "Dengan mendaftar, Anda menyetujui\nKebijakan Privasi & Ketentuan Layanan",
             style = MaterialTheme.typography.bodySmall,
@@ -260,7 +217,6 @@ fun RegisterScreen(
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(bottom = 24.dp)
         )
-
         Spacer(modifier = Modifier.height(32.dp))
     }
 }

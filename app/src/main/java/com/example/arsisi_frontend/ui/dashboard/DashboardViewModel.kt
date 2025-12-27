@@ -1,151 +1,126 @@
-package com.example.arsisi_frontend.ui.dashboard
-
+﻿package com.example.arsisi_frontend.ui.dashboard
 import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
-import com.example.arsisi_frontend.data.model.*
-import com.example.arsisi_frontend.data.remote.ApiClient
-import com.example.arsisi_frontend.utils.PreferencesManager
-import kotlinx.coroutines.async
+import com.example.arsisi_frontend.data.model.DashboardStats
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.example.arsisi_frontend.data.repository.AgendaRepository
+import com.example.arsisi_frontend.data.repository.AkademikRepository
+import com.example.arsisi_frontend.data.remote.ApiClient
+import com.example.arsisi_frontend.utils.PreferencesManager
+import com.example.arsisi_frontend.utils.Constants
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-
-data class DashboardStats(
-    val totalAgenda: Int = 0,
-    val totalMataKuliah: Int = 0,
-    val totalDokumen: Int = 0,
-    val totalPrestasi: Int = 0,
-    val agendaHariIni: Int = 0,
-    val tugasPending: Int = 0
-)
-
-class DashboardViewModel(application: Application) : AndroidViewModel(application) {
-
+import androidx.lifecycle.viewModelScope
+class DashboardViewModel(
+    application: Application,
+    private val agendaRepository: AgendaRepository,
+    private val akademikRepository: AkademikRepository
+) : AndroidViewModel(application) {
     private val apiService = ApiClient.apiService
-    private val prefsManager = PreferencesManager(application)
-
-    // ✅ INITIAL MOCK DATA - INSTANT UI
+    private val prefsManager = PreferencesManager(application.applicationContext)
     private val _stats = MutableStateFlow(
         DashboardStats(
-            totalAgenda = 5,
-            totalMataKuliah = 6,
-            totalDokumen = 12,
-            totalPrestasi = 3,
-            agendaHariIni = 2,
-            tugasPending = 3
+            totalAgenda = 0,
+            totalMataKuliah = 0,
+            totalDokumen = 0,
+            totalPrestasi = 0,
+            totalTugas = 0
         )
     )
     val stats: StateFlow<DashboardStats> = _stats.asStateFlow()
-
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
-
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
-
-    // ✅ 2 FLAGS ANTI INFINITE LOOP
-    private var isLoadingData = false
-    private var isDataLoaded = false
-
-    /**
-     * Load dashboard data ONCE ONLY
-     * Mock fallback + parallel API calls
-     */
-    fun loadDashboardData() {
-        // ✅ PREVENT MULTIPLE CALLS
-        if (isDataLoaded || isLoadingData) {
-            Log.d("DashboardVM", "⏳ Skip - already loaded/loading")
-            return
-        }
-
-        isLoadingData = true
-        isDataLoaded = true  // Mark loaded immediately
-
+    private val _userName = MutableStateFlow("")
+    val userName: StateFlow<String> = _userName.asStateFlow()
+    private val _userPhotoUrl = MutableStateFlow<String?>(null)
+    val userPhotoUrl: StateFlow<String?> = _userPhotoUrl.asStateFlow()
+    init {
+        fetchStats()
+        fetchProfile()
+    }
+    private fun fetchProfile() {
         viewModelScope.launch {
             try {
-                Log.d("DashboardVM", "🔄 Loading dashboard data...")
-                _isLoading.value = true
-                _error.value = null
-
-                val userId = prefsManager.getUserId()
                 val token = prefsManager.getToken()
-
-                if (userId == -1 || token == null) {
-                    Log.w("DashboardVM", "⚠️ No auth - using mock data")
-                    setMockData()
-                    return@launch
+                if (token.isNullOrEmpty()) return@launch
+                val response = apiService.getMahasiswaProfile("Bearer $token")
+                if (response.isSuccessful) {
+                    val profile = response.body()
+                    _userName.value = profile?.nama ?: ""
+                    if (!profile?.fotoProfil.isNullOrEmpty()) {
+                        val photoPath = profile?.fotoProfil?.removePrefix("/")
+                        _userPhotoUrl.value = "${Constants.BASE_URL}$photoPath"
+                        Log.d("DashboardVM", "✅ Profile photo URL: ${_userPhotoUrl.value}")
+                    }
+                    profile?.nama?.let { prefsManager.saveUserName(it) }
                 }
-
-                val authHeader = "Bearer $token"
-
-                // ✅ PARALLEL API CALLS - 4x CEPAT!
-                val agendaDeferred = async { apiService.getAgenda(authHeader, userId) }
-                val mataKuliahDeferred = async { apiService.getMataKuliah(authHeader, userId) }
-                val prestasiDeferred = async { apiService.getPrestasi(authHeader, userId) }
-                val dokumenDeferred = async { apiService.getDokumenAkademik(authHeader, userId) }
-
-                // Await SEMUA bersamaan
-                val agendaResponse = agendaDeferred.await()
-                val mataKuliahResponse = mataKuliahDeferred.await()
-                val prestasiResponse = prestasiDeferred.await()
-                val dokumenResponse = dokumenDeferred.await()
-
-                // Safe parsing
-                val agendaList: List<Agenda> = agendaResponse.body()?.dataList ?: emptyList()
-                val mataKuliahList: List<MataKuliah> = mataKuliahResponse.body()?.dataList ?: emptyList()
-                val prestasiList: List<Prestasi> = prestasiResponse.body()?.data ?: emptyList()
-                val dokumenList: List<DokumenAkademik> = dokumenResponse.body()?.dataList ?: emptyList()
-
-                // Calculate stats
-                val agendaHariIni = agendaList.count { /* TODO: date filter */ true }
-                val tugasPending = agendaList.count { it.status == "Pending" }
-
-                _stats.value = DashboardStats(
-                    totalAgenda = agendaList.size,
-                    totalMataKuliah = mataKuliahList.size,
-                    totalDokumen = dokumenList.size,
-                    totalPrestasi = prestasiList.size,
-                    agendaHariIni = agendaHariIni,
-                    tugasPending = tugasPending
-                )
-
-                Log.d("DashboardVM", "✅ SUCCESS: A=${agendaList.size}, MK=${mataKuliahList.size}, D=${dokumenList.size}, P=${prestasiList.size}")
-
             } catch (e: Exception) {
-                Log.e("DashboardVM", "💥 API ERROR: ${e.message}", e)
-                _error.value = "Gagal memuat data: ${e.message}"
-                setMockData()  // Fallback mock data
-            } finally {
-                _isLoading.value = false
-                isLoadingData = false
+                Log.e("DashboardVM", "Error fetching profile: ${e.message}")
             }
         }
     }
-
-    /** ✅ MOCK DATA - STABILITY GUARANTEE */
-    private fun setMockData() {
-        _stats.value = DashboardStats(
-            totalAgenda = 5,
-            totalMataKuliah = 6,
-            totalDokumen = 12,
-            totalPrestasi = 3,
-            agendaHariIni = 2,
-            tugasPending = 3
-        )
-        Log.d("DashboardVM", "📊 Using mock data")
+    private fun fetchStats() {
+        viewModelScope.launch {
+            _isLoading.value = true
+            try {
+                combine(
+                    agendaRepository.getAgendas(),
+                    akademikRepository.getAllDocuments()
+                ) { agendas, documents ->
+                    DashboardStats(
+                        totalAgenda = agendas.size,
+                        totalMataKuliah = 0,
+                        totalDokumen = documents.size,
+                        totalPrestasi = 0,
+                        totalTugas = 0
+                    )
+                }.collect { newStats ->
+                    _stats.value = newStats
+                    _isLoading.value = false
+                    fetchTugasCount()
+                    fetchArsipPrestasiCount()
+                }
+            } catch (e: Exception) {
+                Log.e("DashboardVM", "Error fetching stats: ${e.message}")
+                _error.value = e.message
+                _isLoading.value = false
+            }
+        }
     }
-
-    /** Manual refresh - bypass loaded flag */
-    fun refresh() {
-        isDataLoaded = false  // Allow reload
-        loadDashboardData()
+    private fun fetchTugasCount() {
+        viewModelScope.launch {
+            try {
+                val token = prefsManager.getToken()
+                if (token.isNullOrEmpty()) return@launch
+                val response = apiService.getTugasSaya("Bearer $token")
+                val count = response.size
+                Log.d("DashboardVM", "✅ Tugas count: $count")
+                _stats.value = _stats.value.copy(totalTugas = count)
+            } catch (e: Exception) {
+                Log.e("DashboardVM", "Error fetching tugas count: ${e.message}")
+            }
+        }
     }
-
-    fun clearError() {
-        _error.value = null
+    private fun fetchArsipPrestasiCount() {
+        viewModelScope.launch {
+            try {
+                val token = prefsManager.getToken()
+                if (token.isNullOrEmpty()) return@launch
+                val response = apiService.getArsip("Bearer $token")
+                if (response.isSuccessful) {
+                    val arsipList = response.body()?.data ?: emptyList()
+                    val prestasiCount = arsipList.size
+                    Log.d("DashboardVM", "✅ Arsip Prestasi count: $prestasiCount")
+                    _stats.value = _stats.value.copy(totalPrestasi = prestasiCount)
+                }
+            } catch (e: Exception) {
+                Log.e("DashboardVM", "Error fetching arsip count: ${e.message}")
+            }
+        }
     }
 }
-    

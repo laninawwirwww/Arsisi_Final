@@ -1,12 +1,18 @@
-package com.example.arsisi_frontend.ui.prestasi
-
+﻿package com.example.arsisi_frontend.ui.prestasi
+import android.Manifest
+import android.app.DatePickerDialog
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -15,513 +21,563 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.arsisi_frontend.data.model.*
-import com.example.arsisi_frontend.ui.theme.*
-import com.example.arsisi_frontend.utils.DateUtils
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.arsisi_frontend.data.model.UiState
+import com.example.arsisi_frontend.ui.theme.Orange600
+import com.example.arsisi_frontend.ui.theme.Error
 import java.util.Calendar
-
+import java.util.Locale
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.TextFieldDefaults
+import com.example.arsisi_frontend.R
+import com.example.arsisi_frontend.utils.DateUtils
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrestasiFormScreen(
-    prestasiId: Int? = null,  // ✅ Ganti arsipId → prestasiId
-    onNavigateBack: () -> Unit,
-    viewModel: PrestasiViewModel = viewModel()
+    viewModel: PrestasiViewModel,
+    prestasiId: Int? = null,
+    onNavigateBack: () -> Unit
 ) {
-    val isEditMode = prestasiId != null
-    val prestasiDetailState by viewModel.prestasiDetailState.collectAsState()  // ✅ Ganti nama
-    val uploadState by viewModel.uploadState.collectAsState()
-    val operationState by viewModel.operationState.collectAsState()
-
-    var kategori by remember { mutableStateOf("Akademik") }  // ✅ Ubah default
+    val context = LocalContext.current
+    val calendar = remember { Calendar.getInstance(Locale("id", "ID")) }
+    var kategori by remember { mutableStateOf("Prestasi") }
     var judul by remember { mutableStateOf("") }
+    var tanggal by remember { mutableStateOf("") }
     var deskripsi by remember { mutableStateOf("") }
-    var tanggal by remember { mutableStateOf(DateUtils.getCurrentDateApi()) }
-    var filePath by remember { mutableStateOf<String?>(null) }
     var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
-    var selectedFileName by remember { mutableStateOf("") }
-
-    var showKategoriDropdown by remember { mutableStateOf(false) }
-    var showDatePicker by remember { mutableStateOf(false) }
+    var showKategoriMenu by remember { mutableStateOf(false) }
     var showSuccessDialog by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    // File picker launcher
-    val filePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri?.let {
-            selectedFileUri = it
-            selectedFileName = "File dipilih"
-            viewModel.uploadFile(it, "prestasi")  // ✅ Ganti "arsip" → "prestasi"
-        }
-    }
-
-    // Load data jika edit mode
+    val operationState by viewModel.operationState.collectAsStateWithLifecycle()
+    val prestasiDetailState by viewModel.prestasiDetailState.collectAsStateWithLifecycle()
+    val isEditMode = prestasiId != null
     LaunchedEffect(prestasiId) {
-        if (isEditMode && prestasiId != null) {
+        if (prestasiId != null && prestasiId != -1) {
             viewModel.loadPrestasiDetail(prestasiId)
         }
     }
-
-    // Set data dari detail jika edit mode - ✅ MAPPING Prestasi → UI
     LaunchedEffect(prestasiDetailState) {
-        if (isEditMode && prestasiDetailState is UiState.Success<Prestasi>) {
-            val prestasi = (prestasiDetailState as UiState.Success<Prestasi>).data
-            kategori = prestasi.jenis  // jenis → kategori
-            judul = prestasi.nama      // nama → judul
-            deskripsi = prestasi.deskripsi
-            tanggal = "${prestasi.tahun}-01-01"  // tahun → tanggal (sederhana)
-            filePath = prestasi.filePath
-            selectedFileName = prestasi.filePath?.substringAfterLast("/") ?: ""
+        if (prestasiDetailState is UiState.Success<*>) {
+            val prestasi = (prestasiDetailState as UiState.Success<com.example.arsisi_frontend.data.model.Prestasi>).data
+            kategori = when {
+                prestasi.jenis.uppercase().contains("PRESTASI") -> "Prestasi"
+                prestasi.jenis.uppercase().contains("SERTIFIKAT") -> "Sertifikat"
+                prestasi.jenis.uppercase().contains("ORGANISASI") -> "Organisasi"
+                else -> prestasi.jenis.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+            }
+            judul = prestasi.nama ?: ""
+            tanggal = prestasi.tanggal ?: ""
+            deskripsi = prestasi.deskripsi ?: ""
         }
     }
-
-    // Handle upload result
-    LaunchedEffect(uploadState) {
-        when (uploadState) {
-            is UiState.Success -> {
-                filePath = (uploadState as UiState.Success<String>).data
-                viewModel.resetUploadState()
-            }
-            is UiState.Error -> {
-                errorMessage = (uploadState as UiState.Error).message
-                viewModel.resetUploadState()
-            }
-            else -> {}
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        selectedFileUri = uri
+    }
+    var cameraImageUri by remember { mutableStateOf<Uri?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        if (success && cameraImageUri != null) {
+            selectedFileUri = cameraImageUri
         }
     }
-
-    // Handle operation result
-    LaunchedEffect(operationState) {
-        when (operationState) {
-            is UiState.Success -> {
-                showSuccessDialog = true
-                viewModel.resetOperationState()
-            }
-            is UiState.Error -> {
-                errorMessage = (operationState as UiState.Error).message
-                viewModel.resetOperationState()
-            }
-            else -> {}
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted: Boolean ->
+        if (isGranted) {
+            val imageUri = android.net.Uri.fromFile(
+                java.io.File(context.cacheDir, "camera_photo_${System.currentTimeMillis()}.jpg")
+            )
+            cameraImageUri = imageUri
+            cameraLauncher.launch(imageUri)
+        } else {
+            errorMessage = "Izin kamera diperlukan untuk mengambil foto"
         }
     }
-
+    fun takePicture() {
+        when {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED -> {
+                val imageUri = android.net.Uri.fromFile(
+                    java.io.File(context.cacheDir, "camera_photo_${System.currentTimeMillis()}.jpg")
+                )
+                cameraImageUri = imageUri
+                cameraLauncher.launch(imageUri)
+            }
+            else -> {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        }
+    }
+    fun openDatePicker() {
+        val year = calendar.get(Calendar.YEAR)
+        val month = calendar.get(Calendar.MONTH)
+        val day = calendar.get(Calendar.DAY_OF_MONTH)
+        val initialYear = if (tanggal.isNotEmpty()) {
+            try {
+                tanggal.split("-")[0].toInt()
+            } catch (e: Exception) {
+                year
+            }
+        } else year
+        val initialMonth = if (tanggal.isNotEmpty()) {
+            try {
+                tanggal.split("-")[1].toInt() - 1
+            } catch (e: Exception) {
+                month
+            }
+        } else month
+        val initialDay = if (tanggal.isNotEmpty()) {
+            try {
+                tanggal.split("-")[2].toInt()
+            } catch (e: Exception) {
+                day
+            }
+        } else day
+        val datePickerDialog = DatePickerDialog(
+            context,
+            R.style.OrangeDatePickerDialogTheme,
+            { _, y, m, d ->
+                val monthDisplay = (m + 1).toString().padStart(2, '0')
+                val dayDisplay = d.toString().padStart(2, '0')
+                tanggal = "$y-$monthDisplay-$dayDisplay"
+            },
+            initialYear, initialMonth, initialDay
+        )
+        datePickerDialog.show()
+    }
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = if (isEditMode) "Edit Prestasi" else "Tambah Prestasi",  // ✅ Ganti teks
+                        text = if (isEditMode) "Edit Arsip" else "Tambah Arsip",
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TextWhite
+                        color = Color.White
                     )
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Orange600),
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowBack,
-                            contentDescription = "Back",
-                            tint = TextWhite
-                        )
+                        Icon(Icons.Default.ArrowBack, "Kembali", tint = Color.White)
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Orange600
-                )
+                }
             )
         }
     ) { paddingValues ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .background(BackgroundLight)
+                .background(Color(0xFFF5F5F5))
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
-                // Header Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Orange600
-                    )
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
-                    Text(
-                        text = if (isEditMode) "Edit Prestasi" else "Tambah Prestasi Baru",  // ✅ Ganti teks
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = TextWhite,
-                        modifier = Modifier.padding(20.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Form Card - UI SAMA PERSIS
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = SurfaceWhite
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp)
-                    ) {
-                        // Kategori Dropdown - sekarang jadi Jenis Prestasi
+                    Column {
                         Text(
-                            text = "Jenis Prestasi",  // ✅ Ubah label
-                            style = MaterialTheme.typography.titleSmall,
+                            text = "Kategori",
+                            fontSize = 14.sp,
+                            color = Color.Black,
                             fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
+                            modifier = Modifier.padding(bottom = 8.dp)
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-
                         ExposedDropdownMenuBox(
-                            expanded = showKategoriDropdown,
-                            onExpandedChange = { showKategoriDropdown = it }
+                            expanded = showKategoriMenu,
+                            onExpandedChange = { showKategoriMenu = !showKategoriMenu }
                         ) {
                             OutlinedTextField(
                                 value = kategori,
                                 onValueChange = {},
                                 readOnly = true,
-                                placeholder = { Text("Pilih Jenis") },
+                                modifier = Modifier.menuAnchor().fillMaxWidth(),
                                 trailingIcon = {
-                                    Icon(
-                                        imageVector = if (showKategoriDropdown)
-                                            Icons.Default.KeyboardArrowUp
-                                        else
-                                            Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Dropdown"
+                                    ExposedDropdownMenuDefaults.TrailingIcon(
+                                        expanded = showKategoriMenu
                                     )
                                 },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .menuAnchor(),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = Orange600,
-                                    unfocusedBorderColor = Grey300
-                                )
+                                    unfocusedBorderColor = Color(0xFFE0E0E0),
+                                    focusedLabelColor = Orange600,
+                                    unfocusedLabelColor = Color(0xFF9E9E9E),
+                                    cursorColor = Orange600
+                                ),
+                                shape = RoundedCornerShape(12.dp)
                             )
-
                             ExposedDropdownMenu(
-                                expanded = showKategoriDropdown,
-                                onDismissRequest = { showKategoriDropdown = false }
+                                expanded = showKategoriMenu,
+                                onDismissRequest = { showKategoriMenu = false }
                             ) {
-                                listOf("Akademik", "Non-Akademik", "Organisasi").forEach { item ->  // ✅ Ubah opsi
+                                listOf("Prestasi", "Sertifikat", "Organisasi").forEach { item ->
                                     DropdownMenuItem(
-                                        text = { Text(item) },
+                                        text = {
+                                            Text(
+                                                item,
+                                                color = if (item == kategori) Orange600 else Color(0xFF212121)
+                                            )
+                                        },
                                         onClick = {
                                             kategori = item
-                                            showKategoriDropdown = false
-                                        }
+                                            showKategoriMenu = false
+                                        },
+                                        colors = MenuDefaults.itemColors(
+                                            textColor = if (item == kategori) Orange600 else Color(0xFF212121)
+                                        )
                                     )
                                 }
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Judul (mapping ke nama)
-                        Text(
-                            text = "Nama Prestasi",  // ✅ Ubah label
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = judul,
-                            onValueChange = { judul = it },
-                            placeholder = { Text("Masukkan nama prestasi") },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Orange600,
-                                unfocusedBorderColor = Grey300
+                    }
+                    OutlinedTextField(
+                        value = judul,
+                        onValueChange = { judul = it },
+                        label = {
+                            Text(
+                                "Judul",
+                                fontSize = 14.sp
                             )
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Tanggal (mapping ke tahun)
-                        Text(
-                            text = "Tahun",  // ✅ Ubah label
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = tanggal.takeLast(4),  // ✅ Ambil tahun saja
-                            onValueChange = { newTahun ->
-                                val tahun = newTahun.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
-                                tanggal = "${tahun}-01-01"
-                            },
-                            placeholder = { Text("2024") },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Orange600,
-                                unfocusedBorderColor = Grey300
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        isError = judul.isBlank() && errorMessage != null,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Orange600,
+                            unfocusedBorderColor = Color(0xFFE0E0E0),
+                            focusedLabelColor = Orange600,
+                            unfocusedLabelColor = Color(0xFF9E9E9E),
+                            errorBorderColor = Error,
+                            errorLabelColor = Error,
+                            cursorColor = Orange600
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = if (tanggal.isNotEmpty()) {
+                            try {
+                                DateUtils.formatDateIndonesian(tanggal)
+                            } catch (e: Exception) {
+                                tanggal
+                            }
+                        } else {
+                            "Pilih tanggal..."
+                        },
+                        onValueChange = { },
+                        label = {
+                            Text(
+                                "Tanggal",
+                                fontSize = 14.sp
                             )
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Deskripsi
-                        Text(
-                            text = "Deskripsi",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = deskripsi,
-                            onValueChange = { deskripsi = it },
-                            placeholder = { Text("Masukkan deskripsi prestasi") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(120.dp),
-                            maxLines = 5,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Orange600,
-                                unfocusedBorderColor = Grey300
-                            )
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Upload File
-                        Text(
-                            text = "Upload File",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(
-                                onClick = { filePickerLauncher.launch("application/pdf,image/*") },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Grey300,
-                                    contentColor = TextPrimary
-                                )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { openDatePicker() }
+                            ),
+                        readOnly = true,
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { openDatePicker() }
                             ) {
-                                Text("Choose File")
-                            }
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
-                            Text(
-                                text = if (selectedFileName.isNotEmpty())
-                                    selectedFileName
-                                else
-                                    "No file chosen",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary
-                            )
-                        }
-
-                        // Upload Progress
-                        if (uploadState is UiState.Loading) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = Orange600
-                            )
-                            Text(
-                                text = "Uploading...",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // Action Buttons - ✅ MAPPING KE createPrestasi/updatePrestasi
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Batal Button
-                    OutlinedButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Batal")
-                    }
-
-                    // Simpan Button - ✅ PERBAIKAN LENGKAP
-                    Button(
-                        onClick = {
-                            if (judul.isBlank() || deskripsi.isBlank()) {
-                                errorMessage = "Harap isi nama dan deskripsi"
-                                return@Button
-                            }
-
-                            val tahun = tanggal.takeLast(4).toIntOrNull() ?: 2024
-
-                            if (isEditMode && prestasiId != null) {  // ✅ Ganti arsipId → prestasiId
-                                viewModel.updatePrestasi(
-                                    prestasiId = prestasiId,           // ✅ Benar
-                                    nama = judul,                      // ✅ judul → nama
-                                    jenis = kategori,                  // ✅ kategori → jenis
-                                    tingkat = "Lokal",                 // ✅ Tambah wajib
-                                    tahun = tahun,                     // ✅ tanggal → tahun
-                                    penyelenggara = "Sistem ARSISI",   // ✅ Tambah wajib
-                                    deskripsi = deskripsi,
-                                    filePath = filePath
-                                )
-                            } else {
-                                viewModel.createPrestasi(
-                                    nama = judul,                      // ✅ judul → nama
-                                    jenis = kategori,                  // ✅ kategori → jenis
-                                    tingkat = "Lokal",                 // ✅ Tambah wajib
-                                    tahun = tahun,                     // ✅ tanggal → tahun
-                                    penyelenggara = "Sistem ARSISI",   // ✅ Tambah wajib
-                                    deskripsi = deskripsi,
-                                    filePath = filePath
+                                Icon(
+                                    Icons.Default.CalendarMonth,
+                                    contentDescription = "Pilih tanggal",
+                                    tint = if (tanggal.isNotEmpty()) Orange600 else Color(0xFF9E9E9E)
                                 )
                             }
                         },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Orange600
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Orange600,
+                            unfocusedBorderColor = if (tanggal.isNotEmpty()) Orange600.copy(alpha = 0.6f) else Color(0xFFE0E0E0),
+                            focusedLabelColor = Orange600,
+                            unfocusedLabelColor = if (tanggal.isNotEmpty()) Orange600.copy(alpha = 0.7f) else Color(0xFF9E9E9E),
+                            errorBorderColor = Color(0xFFF44336),
+                            cursorColor = Orange600
                         ),
-                        enabled = operationState !is UiState.Loading
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true,
+                        isError = tanggal.isBlank() && errorMessage != null
+                    )
+                    OutlinedTextField(
+                        value = deskripsi,
+                        onValueChange = { deskripsi = it },
+                        label = {
+                            Text(
+                                "Deskripsi",
+                                fontSize = 14.sp
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp),
+                        maxLines = 6,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Orange600,
+                            unfocusedBorderColor = Color(0xFFE0E0E0),
+                            focusedLabelColor = Orange600,
+                            unfocusedLabelColor = Color(0xFF9E9E9E),
+                            cursorColor = Orange600
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "File Lampiran",
+                            fontSize = 14.sp,
+                            color = Color.Black,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { filePickerLauncher.launch("*/*") },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (selectedFileUri != null) {
+                                    Orange600.copy(alpha = 0.08f)
+                                } else {
+                                    Color.White
+                                }
+                            ),
+                            elevation = CardDefaults.cardElevation(
+                                defaultElevation = if (selectedFileUri != null) 2.dp else 0.dp
+                            ),
+                            border = BorderStroke(
+                                width = if (selectedFileUri != null) 1.5.dp else 1.dp,
+                                color = if (selectedFileUri != null) Orange600 else Color(0xFFE0E0E0)
+                            )
                     ) {
-                        if (operationState is UiState.Loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = TextWhite,
-                                strokeWidth = 2.dp
+                        Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .background(
+                                            color = if (selectedFileUri != null) {
+                                                Orange600.copy(alpha = 0.15f)
+                                            } else {
+                                                Color.White
+                                            },
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (selectedFileUri != null) {
+                                            Icons.Default.CheckCircle
+                                        } else {
+                                            Icons.Default.CloudUpload
+                                        },
+                                        contentDescription = null,
+                                        tint = if (selectedFileUri != null) Orange600 else Color(0xFF9E9E9E),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = if (selectedFileUri != null) {
+                                            val fileName = selectedFileUri?.lastPathSegment ?: "File dipilih"
+                                            if (fileName.length > 35) fileName.take(35) + "..." else fileName
+                                        } else {
+                                            "Pilih File"
+                                        },
+                                        fontSize = 15.sp,
+                                        fontWeight = if (selectedFileUri != null) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selectedFileUri != null) Color(0xFF212121) else Color(0xFF757575)
+                                    )
+                            Text(
+                                        text = if (selectedFileUri != null) "File berhasil dipilih" else "PDF, JPG, atau PNG (Opsional)",
+                                        fontSize = 12.sp,
+                                        color = Color(0xFF9E9E9E)
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = if (selectedFileUri != null) Orange600 else Color(0xFFBDBDBD),
+                                    modifier = Modifier.size(20.dp)
+                            )
+                            }
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onNavigateBack,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFF757575),
+                        containerColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.3f))
+                ) {
+                    Text(
+                        "Batal",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Button(
+                    onClick = {
+                        if (judul.isBlank()) {
+                            errorMessage = "Judul tidak boleh kosong"
+                            return@Button
+                        }
+                        if (tanggal.isBlank()) {
+                            errorMessage = "Silakan pilih tanggal terlebih dahulu"
+                            return@Button
+                        }
+                        if (deskripsi.isBlank()) {
+                            errorMessage = "Deskripsi tidak boleh kosong"
+                            return@Button
+                        }
+                        isLoading = true
+                        errorMessage = null
+                        val jenisParam = kategori.lowercase()
+                        val tingkatParam = "Umum"
+                        val tahunParam = tanggal.takeLast(4).toIntOrNull() ?: 2025
+                        if (isEditMode && prestasiId != null) {
+                            viewModel.updatePrestasi(
+                                prestasiId = prestasiId,
+                                nama = judul,
+                                jenis = jenisParam,
+                                tingkat = tingkatParam,
+                                tahun = tahunParam,
+                                penyelenggara = null,
+                                deskripsi = deskripsi,
+                                tanggal = tanggal,
+                                fileUri = selectedFileUri
                             )
                         } else {
-                            Icon(
-                                imageVector = Icons.Default.Save,
-                                contentDescription = "Save",
-                                modifier = Modifier.size(20.dp)
+                            viewModel.createPrestasi(
+                                nama = judul,
+                                jenis = jenisParam,
+                                tingkat = tingkatParam,
+                                tahun = tahunParam,
+                                penyelenggara = null,
+                                deskripsi = deskripsi,
+                                tanggal = tanggal,
+                                fileUri = selectedFileUri
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Simpan")
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-
-            // Error Snackbar
-            errorMessage?.let { error ->
-                Snackbar(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(16.dp),
-                    action = {
-                        TextButton(onClick = { errorMessage = null }) {
-                            Text("OK", color = TextWhite)
                         }
                     },
-                    containerColor = ErrorRed
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Orange600,
+                        disabledContainerColor = Orange600.copy(alpha = 0.6f)
+                    ),
+                    enabled = !isLoading,
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                 ) {
-                    Text(error)
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text(
+                            "Simpan",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
     }
-
-    // Date Picker Dialog - Simplified untuk tahun saja
-    if (showDatePicker) {
-        DatePickerDialog(
-            currentDate = tanggal,
-            onDateSelected = { selectedDate ->
-                tanggal = selectedDate
-                showDatePicker = false
-            },
-            onDismiss = { showDatePicker = false }
-        )
+    LaunchedEffect(operationState) {
+        when (val state = operationState) {
+            is UiState.Success<*> -> {
+                showSuccessDialog = true
+                isLoading = false
+            }
+            is UiState.Error -> {
+                errorMessage = state.message
+                isLoading = false
+            }
+            is UiState.Loading -> {
+                isLoading = true
+            }
+            else -> {}
+        }
     }
-
-    // Success Dialog
     if (showSuccessDialog) {
-        AlertDialog(  // ✅ Ganti SuccessDialog → AlertDialog
+        AlertDialog(
             onDismissRequest = { showSuccessDialog = false },
-            title = { Text("Berhasil!") },
-            text = {
-                Text(
-                    text = if (isEditMode) "Prestasi berhasil diperbarui" else "Prestasi berhasil disimpan"
-                )
-            },
+            icon = { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Orange600, modifier = Modifier.size(48.dp)) },
+            title = { Text(if (isEditMode) "Berhasil Diupdate!" else "Arsip Ditambahkan!") },
+            text = { Text("Data arsip telah ${if (isEditMode) "diperbarui" else "disimpan"}.") },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSuccessDialog = false
-                        onNavigateBack()
-                    }
-                ) {
-                    Text("OK")
-                }
+                TextButton(onClick = {
+                    showSuccessDialog = false
+                    onNavigateBack()
+                }) { Text("OK") }
             }
         )
     }
-}
-
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun DatePickerDialog(
-    currentDate: String,
-    onDateSelected: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val datePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = DateUtils.parseApiDate(currentDate)?.time ?: System.currentTimeMillis()
-    )
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    datePickerState.selectedDateMillis?.let { millis ->
-                        val selectedDate = DateUtils.timestampToApiFormat(millis)
-                        onDateSelected(selectedDate)
-                    }
-                }
-            ) {
-                Text("OK", color = Orange600)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal", color = TextSecondary)
-            }
-        },
-        text = {
-            DatePicker(
-                state = datePickerState,
-                colors = DatePickerDefaults.colors(
-                    selectedDayContainerColor = Orange600
-                )
-            )
+    errorMessage?.let {
+        LaunchedEffect(it) {
+            kotlinx.coroutines.delay(3000)
+            errorMessage = null
         }
-    )
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEBEE)),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = it,
+                    modifier = Modifier.padding(12.dp),
+                    color = Error
+                )
+            }
+        }
+    }
 }
